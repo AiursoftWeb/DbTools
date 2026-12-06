@@ -1,4 +1,5 @@
-﻿using Aiursoft.CSTools.Tools;
+using Aiursoft.CSTools.Tools;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -7,8 +8,16 @@ namespace Aiursoft.DbTools;
 
 public static class ProgramExtends
 {
+    public static readonly TimeSpan DefaultMigrationCommandTimeout = TimeSpan.FromMinutes(30);
+
+    public static Task<IHost> UpdateDbAsync<TContext>(
+        this IHost host,
+        CancellationToken token = default) where TContext : ICanMigrate =>
+        host.UpdateDbAsync<TContext>(DefaultMigrationCommandTimeout, token);
+
     public static async Task<IHost> UpdateDbAsync<TContext>(
         this IHost host,
+        TimeSpan? migrationCommandTimeout,
         CancellationToken token = default) where TContext : ICanMigrate
     {
         using var scope = host.Services.CreateScope();
@@ -16,7 +25,7 @@ public static class ProgramExtends
         var logger = services.GetRequiredService<ILogger<TContext>>();
         if (EntryExtends.IsInEntityFramework())
         {
-            logger.LogWarning($"This programme was triggered by Entity framework. We should do nothing");
+            logger.LogWarning("This programme was triggered by Entity framework. We should do nothing");
             return host;
         }
 
@@ -29,6 +38,28 @@ public static class ProgramExtends
             typeof(TContext).Name,
             EntryExtends.IsInUnitTests());
 
+        var relationalDb = context is DbContext dbContext && dbContext.Database.IsRelational()
+            ? dbContext.Database
+            : null;
+        int? previousCommandTimeout = null;
+        var timeoutOverridden = false;
+
+        if (relationalDb != null && migrationCommandTimeout is { TotalSeconds: > 0 } timeout)
+        {
+            previousCommandTimeout = relationalDb.GetCommandTimeout();
+            var migrationTimeoutSeconds = (int)Math.Ceiling(timeout.TotalSeconds);
+            if (previousCommandTimeout is null || migrationTimeoutSeconds > previousCommandTimeout.Value)
+            {
+                logger.LogInformation(
+                    "Temporarily setting migration command timeout for {ContextName} from {PreviousTimeoutSeconds}s to {MigrationTimeoutSeconds}s.",
+                    typeof(TContext).Name,
+                    previousCommandTimeout,
+                    migrationTimeoutSeconds);
+                relationalDb.SetCommandTimeout(migrationTimeoutSeconds);
+                timeoutOverridden = true;
+            }
+        }
+
         try
         {
             await context.MigrateAsync(token);
@@ -38,6 +69,13 @@ public static class ProgramExtends
         {
             logger.LogCritical(e, "Update database with context {ContextName} failed", typeof(TContext).Name);
             throw;
+        }
+        finally
+        {
+            if (timeoutOverridden && relationalDb != null)
+            {
+                relationalDb.SetCommandTimeout(previousCommandTimeout);
+            }
         }
 
         return host;
