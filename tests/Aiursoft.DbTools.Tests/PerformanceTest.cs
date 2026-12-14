@@ -9,7 +9,7 @@ namespace Aiursoft.DbTools.Tests;
 [TestClass]
 public class PerformanceTest
 {
-    private const string Sqlite = "DataSource=app.db;Cache=Shared";
+    private const string Sqlite = "DataSource=app.db";
 
     [TestMethod]
     public async Task TestSqliteDefaultPool()

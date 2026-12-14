@@ -46,7 +46,7 @@ namespace Aiursoft.DbTools.Tests
             // Arrange
             var hostBuilder = Host.CreateDefaultBuilder();
             hostBuilder.ConfigureServices(services =>
-                services.AddAiurSqliteWithCache<MyDbContext>(@"DataSource=app.db;Cache=Shared")
+                services.AddAiurSqliteWithCache<MyDbContext>(@"DataSource=app.db")
             );
             var host = hostBuilder.Build();
             _ = await host.UpdateDbAsync<MyDbContext>();

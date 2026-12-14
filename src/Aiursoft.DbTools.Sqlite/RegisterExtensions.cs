@@ -1,5 +1,6 @@
 ﻿using System.Data.Common;
 using EFCoreSecondLevelCacheInterceptor;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -14,7 +15,7 @@ public static class RegisterExtensions
         bool splitQuery = true)
         where T : DbContext
     {
-        return services.AddAiurSqliteWithCache<T>(connectionString, allowCache, splitQuery, null);
+        return services.AddAiurSqliteWithCache<T>(connectionString, allowCache, splitQuery, null, enableWal: true);
     }
 
     public static IServiceCollection AddAiurSqliteWithCache<T>(
@@ -25,6 +26,27 @@ public static class RegisterExtensions
         Action<DbConnection>? onConnectionOpen)
         where T : DbContext
     {
+        return services.AddAiurSqliteWithCache<T>(connectionString, allowCache, splitQuery, onConnectionOpen, enableWal: true);
+    }
+
+    public static IServiceCollection AddAiurSqliteWithCache<T>(
+        this IServiceCollection services,
+        string connectionString,
+        bool allowCache,
+        bool splitQuery,
+        Action<DbConnection>? onConnectionOpen,
+        bool enableWal)
+        where T : DbContext
+    {
+        var isReadOnly = new SqliteConnectionStringBuilder(connectionString).Mode == SqliteOpenMode.ReadOnly;
+        Action<DbConnection>? effectiveOnConnectionOpen = enableWal
+            ? connection =>
+            {
+                ApplyDefaultPragmas(connection, isReadOnly);
+                onConnectionOpen?.Invoke(connection);
+            }
+            : onConnectionOpen;
+
         services.AddDbContextPool<T>((serviceProvider, optionsBuilder) =>
         {
             var builder = optionsBuilder
@@ -47,9 +69,9 @@ public static class RegisterExtensions
                 builder.AddInterceptors(serviceProvider.GetRequiredService<SecondLevelCacheInterceptor>());
             }
 
-            if (onConnectionOpen != null)
+            if (effectiveOnConnectionOpen != null)
             {
-                builder.AddInterceptors(new ConnectionOpenedInterceptor(onConnectionOpen));
+                builder.AddInterceptors(new ConnectionOpenedInterceptor(effectiveOnConnectionOpen));
             }
         });
 
@@ -64,5 +86,14 @@ public static class RegisterExtensions
         }
 
         return services;
+    }
+
+    private static void ApplyDefaultPragmas(DbConnection connection, bool isReadOnly)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = isReadOnly
+            ? "PRAGMA busy_timeout=5000;"
+            : "PRAGMA busy_timeout=5000;PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;";
+        command.ExecuteNonQuery();
     }
 }
