@@ -207,7 +207,7 @@ In your `appsettings.json`:
     "ConnectionStrings": {
         "AllowCache": "True",
         "DbType": "Sqlite",
-        "DefaultConnection": "DataSource=app.db;Cache=Shared"
+        "DefaultConnection": "DataSource=app.db"
     }
 }
 
