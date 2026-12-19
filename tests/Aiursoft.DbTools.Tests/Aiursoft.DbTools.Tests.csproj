@@ -19,5 +19,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\demos\Demo.WebApp\Demo.WebApp.csproj" />
+    <ProjectReference Include="..\..\src\Aiursoft.DbTools.SqlServer\Aiursoft.DbTools.SqlServer.csproj" />
   </ItemGroup>
 </Project>
